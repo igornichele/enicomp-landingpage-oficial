@@ -81,7 +81,7 @@ const steps = [
   {
     n: "1",
     title: "Você revisa e manda os ajustes",
-    desc: "A demonstração que você recebeu já é um protótipo do seu site. Você nos passa logo, cores preferidas, mudanças de texto, sugestões de domínio (.com.br) que gostaria e tudo o que quiser ajustar — aplicamos antes de seguir.",
+    desc: "A demonstração que você recebeu já é um protótipo do seu site. Você nos manda sua logomarca (caso tenha) e, se quiser alterar cores, textos, sugerir um domínio (.com.br) ou qualquer outro ajuste, é só nos passar — aplicamos tudo antes de seguir.",
   },
   {
     n: "2",
