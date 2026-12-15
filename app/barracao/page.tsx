@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { autenticado } from "@/lib/barracao/auth";
 import { carregar } from "@/lib/barracao/db";
-import { calcular, gastosPorMes, historicoPrevisoes, mesExtenso, mesIndex, mesLabel, type Previsao } from "@/lib/barracao/calc";
+import { calcular, gastosPorMes, mesExtenso, mesIndex, mesLabel, type Previsao } from "@/lib/barracao/calc";
 import { AluguelForm, ExcluirBotao, LancamentoForm, LoginForm } from "./forms";
 import { sair } from "./actions";
 
@@ -74,7 +74,6 @@ export default async function BarracaoPage() {
 
   const { lancamentos, alugueis, selicAtual } = await carregar();
   const r = calcular(lancamentos, alugueis, { selicAtual });
-  const historico = historicoPrevisoes(lancamentos, alugueis, selicAtual);
   const ultimoAluguel = alugueis.at(-1);
   const recuperadoPct = r && r.custo > 0 ? Math.min(100, (r.recuperado / r.custo) * 100) : 0;
   const adianta = r && r.semSelic.mes !== null && r.comSelic.mes !== null ? r.semSelic.mes - r.comSelic.mes : 0;
@@ -230,37 +229,6 @@ export default async function BarracaoPage() {
           />
         </div>
       </Secao>
-
-      {historico.length > 0 && (
-        <Secao titulo="Como a previsão mudou a cada aplicação" sub="Recalculada com o que existia até cada aluguel.">
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px]">
-              <thead className="border-b border-border">
-                <tr>
-                  <th className={th}>Aluguel</th>
-                  <th className={thR}>Aplicado</th>
-                  <th className={thR}>Aplicado até ali</th>
-                  <th className={thR}>Só com aluguel</th>
-                  <th className={thR}>Aluguel + Selic</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border/60">
-                {historico.map(({ aluguel, aplicadoAcumulado, resultado }) => (
-                  <tr key={aluguel.id}>
-                    <td className={td}>{mesExtenso(mesIndex(aluguel.competencia))}</td>
-                    <td className={tdR}>
-                      {brl(aluguel.aplicado)} <span className="text-muted-foreground">a {pct(aluguel.selic)}</span>
-                    </td>
-                    <td className={tdR}>{brl(aplicadoAcumulado)}</td>
-                    <td className={tdR}>{resultado ? quando(resultado.semSelic) : "-"}</td>
-                    <td className={tdR}>{resultado ? quando(resultado.comSelic) : "-"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Secao>
-      )}
 
       <Secao titulo="Gastos da obra" sub="Os gastos das planilhas de construção, por mês. Clique no mês para ver os lançamentos. Gasto novo aumenta o investimento e recalcula a previsão.">
         <div className="hidden grid-cols-[1fr_100px_160px] gap-3 border-b border-border px-3 pb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground sm:grid">

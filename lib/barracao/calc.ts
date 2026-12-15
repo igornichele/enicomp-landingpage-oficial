@@ -184,18 +184,3 @@ export function calcular(
     linhas,
   };
 }
-
-// Como a previsão mudou a cada aluguel aplicado.
-export function historicoPrevisoes(lancamentos: Lancamento[], alugueis: Aluguel[], selicAtual: number) {
-  const ordenados = [...alugueis].sort((a, b) => a.competencia.localeCompare(b.competencia) || a.id - b.id);
-  return ordenados.map((aluguel, i) => {
-    const ate = mesIndex(aluguel.competencia);
-    const ate_ = ordenados.slice(0, i + 1);
-    const r = calcular(
-      lancamentos.filter((l) => mesIndex(l.data) <= ate),
-      ate_,
-      { selicAtual: aluguel.selic || selicAtual, mesesPrevistos: 0 },
-    );
-    return { aluguel, aplicadoAcumulado: ate_.reduce((s, a) => s + a.aplicado, 0), resultado: r };
-  });
-}
