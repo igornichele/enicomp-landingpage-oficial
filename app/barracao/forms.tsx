@@ -82,7 +82,7 @@ export function AluguelForm({ inquilino, bruto }: { inquilino: string; bruto: st
   const [estado, acao, pendente] = useActionState(adicionarAluguel, undefined);
   const ref = useLimparAoSalvar(estado);
   return (
-    <form ref={ref} action={acao} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[140px_150px_1fr_120px_120px_1fr_auto] lg:items-end">
+    <form ref={ref} action={acao} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[150px_160px_1fr_130px_130px] lg:items-end">
       <div>
         <label className={rotulo}>Mês do aluguel</label>
         <input name="mes" type="month" required className={campo} />
@@ -104,11 +104,19 @@ export function AluguelForm({ inquilino, bruto }: { inquilino: string; bruto: st
         <input name="descontos" inputMode="decimal" placeholder="0,00" className={campo} />
       </div>
       <div>
+        <label className={rotulo}>Aplicado na Selic (R$)</label>
+        <input name="aplicado" inputMode="decimal" placeholder="o líquido" className={campo} />
+      </div>
+      <div>
+        <label className={rotulo}>Selic % a.a.</label>
+        <input name="selic" inputMode="decimal" placeholder="automática" className={campo} />
+      </div>
+      <div className="lg:col-span-2">
         <label className={rotulo}>Observação</label>
         <input name="observacao" placeholder="Ex.: água e esgoto" className={campo} />
       </div>
       <button className={botao} disabled={pendente}>{pendente ? "Salvando..." : "Adicionar"}</button>
-      <div className="sm:col-span-2 lg:col-span-7">
+      <div className="sm:col-span-2 lg:col-span-5">
         <Aviso estado={estado} />
       </div>
     </form>

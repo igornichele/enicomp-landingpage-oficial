@@ -3,7 +3,8 @@
 import { cookies } from "next/headers";
 import { refresh } from "next/cache";
 import { autenticado, COOKIE, senhaConfere, tokenEsperado } from "@/lib/barracao/auth";
-import { garantirSchema, garantirSelic, sql } from "@/lib/barracao/db";
+import { garantirSchema, sql } from "@/lib/barracao/db";
+import { selicDoMes } from "@/lib/barracao/selic";
 
 export type Estado = { erro?: string; ok?: string } | undefined;
 
@@ -55,9 +56,8 @@ export async function adicionarLancamento(_: Estado, form: FormData): Promise<Es
   await garantirSchema();
   await sql()`INSERT INTO barracao_lancamentos (data, tipo, origem, evento, fornecedor, valor)
     VALUES (${data}, ${tipo}, ${tipo === "entrada" ? "caixa" : origem}, ${evento}, ${texto(form.get("fornecedor")).toUpperCase()}, ${valor})`;
-  if (tipo === "saida") await garantirSelic([data]);
   refresh();
-  return { ok: tipo === "saida" ? "Gasto lançado. O retorno já foi recalculado." : "Entrada de capital lançada." };
+  return { ok: tipo === "saida" ? "Gasto lançado. A previsão já foi recalculada." : "Entrada de capital lançada." };
 }
 
 export async function adicionarAluguel(_: Estado, form: FormData): Promise<Estado> {
@@ -72,11 +72,21 @@ export async function adicionarAluguel(_: Estado, form: FormData): Promise<Estad
   if (descontos > bruto) return { erro: "Os descontos passam do valor do aluguel." };
 
   await garantirSchema();
-  const pagoEm = texto(form.get("pago_em"));
-  await sql()`INSERT INTO barracao_alugueis (competencia, pago_em, inquilino, bruto, descontos, observacao)
-    VALUES (${`${mes}-01`}, ${/^\d{4}-\d{2}-\d{2}$/.test(pagoEm) ? pagoEm : null}, ${texto(form.get("inquilino"))}, ${bruto}, ${descontos}, ${texto(form.get("observacao"))})`;
+  const pagoEmTxt = texto(form.get("pago_em"));
+  const pagoEm = /^\d{4}-\d{2}-\d{2}$/.test(pagoEmTxt) ? pagoEmTxt : null;
+  const aplicadoTxt = texto(form.get("aplicado"));
+  const aplicado = aplicadoTxt ? numero(aplicadoTxt) : bruto - descontos;
+  if (!(aplicado >= 0)) return { erro: "Valor aplicado inválido." };
+  let selic = numero(form.get("selic"));
+  if (!(selic > 0)) {
+    const doBC = await selicDoMes(pagoEm ?? `${mes}-01`);
+    if (doBC === null) return { erro: "Não consegui buscar a Selic no Banco Central. Preencha a Selic à mão." };
+    selic = doBC;
+  }
+  await sql()`INSERT INTO barracao_alugueis (competencia, pago_em, inquilino, bruto, descontos, aplicado, selic, observacao)
+    VALUES (${`${mes}-01`}, ${pagoEm}, ${texto(form.get("inquilino"))}, ${bruto}, ${descontos}, ${aplicado}, ${selic}, ${texto(form.get("observacao"))})`;
   refresh();
-  return { ok: "Aluguel salvo." };
+  return { ok: `Aluguel salvo, ${aplicado.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} aplicados a ${selic.toFixed(2).replace(".", ",")}% a.a. Previsão recalculada.` };
 }
 
 export async function excluir(tipo: "lancamento" | "aluguel", id: number) {

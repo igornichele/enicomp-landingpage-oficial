@@ -39,6 +39,8 @@ export function garantirSchema() {
       criado_em TIMESTAMPTZ NOT NULL DEFAULT now()
     )`;
     await db`ALTER TABLE barracao_alugueis ADD COLUMN IF NOT EXISTS pago_em DATE`;
+    await db`ALTER TABLE barracao_alugueis ADD COLUMN IF NOT EXISTS aplicado NUMERIC(14,2)`;
+    await db`ALTER TABLE barracao_alugueis ADD COLUMN IF NOT EXISTS selic NUMERIC(6,2)`;
   })().catch((e) => {
     schemaPronto = null;
     throw e;
@@ -62,46 +64,52 @@ export async function garantirSelic(mesesISO: string[]) {
 export async function carregar(): Promise<{
   lancamentos: Lancamento[];
   alugueis: Aluguel[];
-  selic: Map<number, number>;
+  selicAtual: number;
 }> {
   await garantirSchema();
   const db = sql();
+  // Selic do mês atual (usada na previsão), gravada uma vez por mês
+  await garantirSelic([new Date().toISOString().slice(0, 10)]);
   const [la, al, se] = await Promise.all([
     db`SELECT id, to_char(data, 'YYYY-MM-DD') AS data, tipo, origem, evento, fornecedor, valor FROM barracao_lancamentos ORDER BY data, id`,
-    db`SELECT id, to_char(competencia, 'YYYY-MM-DD') AS competencia, to_char(pago_em, 'YYYY-MM-DD') AS pago_em, inquilino, bruto, descontos, observacao FROM barracao_alugueis ORDER BY competencia, id`,
-    db`SELECT to_char(mes, 'YYYY-MM-DD') AS mes, taxa FROM barracao_selic`,
+    db`SELECT id, to_char(competencia, 'YYYY-MM-DD') AS competencia, to_char(pago_em, 'YYYY-MM-DD') AS pago_em, inquilino, bruto, descontos, aplicado, selic, observacao FROM barracao_alugueis ORDER BY competencia, id`,
+    db`SELECT to_char(mes, 'YYYY-MM-DD') AS mes, taxa FROM barracao_selic ORDER BY mes`,
   ]);
-  const lancamentos: Lancamento[] = la.map((r) => ({
-    id: Number(r.id),
-    data: String(r.data),
-    tipo: r.tipo === "entrada" ? "entrada" : "saida",
-    origem: r.origem === "fora" ? "fora" : "caixa",
-    evento: String(r.evento),
-    fornecedor: String(r.fornecedor),
-    valor: Number(r.valor),
-  }));
-
-  // mês de gasto sem Selic gravada (lançamento novo): busca agora
-  const selic = new Map(se.map((r) => [mesIndex(String(r.mes)), Number(r.taxa)]));
-  const faltando = lancamentos.filter((l) => l.tipo === "saida" && !selic.has(mesIndex(l.data))).map((l) => l.data);
-  if (faltando.length) {
-    await garantirSelic(faltando);
-    const novo = await db`SELECT to_char(mes, 'YYYY-MM-DD') AS mes, taxa FROM barracao_selic`;
-    for (const r of novo) selic.set(mesIndex(String(r.mes)), Number(r.taxa));
-  }
+  const selicPorMes = new Map(se.map((r) => [mesIndex(String(r.mes)), Number(r.taxa)]));
+  const selicAtual = se.length ? Number(se.at(-1)!.taxa) : 0;
+  const selicDe = (iso: string) => {
+    const k = mesIndex(iso);
+    const ate = [...selicPorMes.keys()].filter((m) => m <= k).sort((a, b) => b - a)[0];
+    return ate === undefined ? selicAtual : selicPorMes.get(ate)!;
+  };
 
   return {
-    lancamentos,
-    selic,
-    alugueis: al.map((r) => ({
+    selicAtual,
+    lancamentos: la.map((r) => ({
       id: Number(r.id),
-      competencia: String(r.competencia),
-      pagoEm: r.pago_em ? String(r.pago_em) : null,
-      inquilino: String(r.inquilino),
-      bruto: Number(r.bruto),
-      descontos: Number(r.descontos),
-      liquido: Number(r.bruto) - Number(r.descontos),
-      observacao: String(r.observacao),
+      data: String(r.data),
+      tipo: r.tipo === "entrada" ? "entrada" : "saida",
+      origem: r.origem === "fora" ? "fora" : "caixa",
+      evento: String(r.evento),
+      fornecedor: String(r.fornecedor),
+      valor: Number(r.valor),
     })),
+    alugueis: al.map((r) => {
+      const liquido = Number(r.bruto) - Number(r.descontos);
+      const competencia = String(r.competencia);
+      const pagoEm = r.pago_em ? String(r.pago_em) : null;
+      return {
+        id: Number(r.id),
+        competencia,
+        pagoEm,
+        inquilino: String(r.inquilino),
+        bruto: Number(r.bruto),
+        descontos: Number(r.descontos),
+        liquido,
+        aplicado: r.aplicado === null ? liquido : Number(r.aplicado),
+        selic: r.selic === null ? selicDe(pagoEm ?? competencia) : Number(r.selic),
+        observacao: String(r.observacao),
+      };
+    }),
   };
 }
