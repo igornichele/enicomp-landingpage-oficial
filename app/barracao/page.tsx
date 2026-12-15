@@ -63,8 +63,8 @@ const cor = (v: number) => (v < -0.005 ? "text-red-600" : "text-emerald-700");
 function LinhaRetorno({ l }: { l: Linha }) {
   return (
     <tr className={l.previsto ? "text-muted-foreground" : ""}>
-      <td className={td}>{l.previsto ? "previsto" : l.aluguel?.pagoEm ? dataBR(l.aluguel.pagoEm) : "-"}</td>
-      <td className={td}>{mesExtenso(l.mes)}</td>
+      <td className={td}>{l.previsto ? `previsto · ${mesLabel(l.mes)}` : l.aluguel?.pagoEm ? dataBR(l.aluguel.pagoEm) : mesLabel(l.mes)}</td>
+      <td className={td}>{l.competencia === null ? "-" : mesExtenso(l.competencia)}</td>
       <td className={tdR}>{brl(l.investimento)}</td>
       <td className={tdR}>{brl(l.entrada)}</td>
       <td className={tdR}>{l.aplicado ? brl(l.aplicado) : "-"}</td>

@@ -57,7 +57,8 @@ export function aluguelDoContrato(c: Contrato, m: number, indiceAnual: number) {
 }
 
 export type Linha = {
-  mes: number;
+  mes: number; // mês em que o dinheiro entra (pagamento do aluguel e aplicações)
+  competencia: number | null; // a que mês o aluguel se refere
   previsto: boolean;
   aluguel: Aluguel | null;
   investimento: number; // custo da obra até o mês
@@ -135,11 +136,17 @@ export function calcular(
   const aluguelPrevisto = (m: number) => (opts.contrato ? aluguelDoContrato(opts.contrato, m, opts.indiceAnual ?? 0) : ultimoBruto);
   const mesesPrevistos = opts.mesesPrevistos ?? 12;
 
+  // a linha do tempo segue o mês em que o aluguel foi pago (sem data, o da
+  // competência), para o que foi aplicado naquele mês ficar na mesma linha
+  const mesPagamento = (a: Aluguel) => mesIndex(a.pagoEm ?? a.competencia);
   const aluguelPorMes = new Map<number, Aluguel[]>();
   for (const a of alugueis) {
-    const k = mesIndex(a.competencia);
+    const k = mesPagamento(a);
     aluguelPorMes.set(k, [...(aluguelPorMes.get(k) ?? []), a]);
   }
+  // quantos meses depois da competência o aluguel costuma ser pago
+  const ultimoAluguel = [...alugueis].sort((a, b) => a.competencia.localeCompare(b.competencia)).at(-1);
+  const defasagem = ultimoAluguel ? Math.max(0, mesPagamento(ultimoAluguel) - mesIndex(ultimoAluguel.competencia)) : 0;
   const aplicPorMes = new Map<number, Aplicacao[]>();
   for (const a of aplicacoesLancadas) {
     const k = mesIndex(a.data);
@@ -147,7 +154,7 @@ export function calcular(
   }
   const mesesReais = [...aluguelPorMes.keys(), ...aplicPorMes.keys()];
   const mesBase = mesesReais.length ? Math.max(...mesesReais) : ultimoGasto;
-  const aluguelRef = aluguelPrevisto(mesBase + 1);
+  const aluguelRef = aluguelPrevisto(mesBase + 1 - defasagem);
 
   const aplicadoTotal = aplicacoesLancadas.reduce((s, a) => s + a.valor, 0);
 
@@ -173,11 +180,11 @@ export function calcular(
     return rendimento;
   };
 
-  const registrar = (m: number, previsto: boolean, aluguel: Aluguel | null, entrada: number, aplicado: number, selic: number | null, rendimento: number) => {
+  const registrar = (m: number, competencia: number | null, previsto: boolean, aluguel: Aluguel | null, entrada: number, aplicado: number, selic: number | null, rendimento: number) => {
     const investimento = custoAte(m);
     const rec = recebido + rendimentoAcum;
     if (!previsto || opts.ateSePagar || previstas < mesesPrevistos) {
-      linhas.push({ mes: m, previsto, aluguel, investimento, entrada, aplicado, selic, rendimento, recuperado: rec, saldo: rec - investimento });
+      linhas.push({ mes: m, competencia, previsto, aluguel, investimento, entrada, aplicado, selic, rendimento, recuperado: rec, saldo: rec - investimento });
       if (previsto) previstas++;
     }
     if (comSelic === null && m >= ultimoGasto && rec >= custo - 0.005) comSelic = m;
@@ -191,7 +198,7 @@ export function calcular(
       const entrada = doMes.reduce((s, a) => s + a.liquido, 0);
       const aplicado = aplic.reduce((s, a) => s + a.valor, 0);
       const rendimento = passo(entrada, aplic);
-      registrar(m, false, doMes[0] ?? null, entrada, aplicado, aplic[0]?.selic ?? null, rendimento);
+      registrar(m, doMes[0] ? mesIndex(doMes[0].competencia) : null, false, doMes[0] ?? null, entrada, aplicado, aplic[0]?.selic ?? null, rendimento);
     }
   }
   const real = { recebido, rendimento: rendimentoAcum };
@@ -201,11 +208,12 @@ export function calcular(
   if (aluguelRef > 0) {
     for (let m = mesBase + 1; m <= mesBase + LIMITE_MESES; m++) {
       if (opts.ateSePagar ? comSelic !== null : comSelic !== null && semSelic !== null && previstas >= mesesPrevistos) break;
-      const aluguel = aluguelPrevisto(m);
+      const competencia = m - defasagem;
+      const aluguel = aluguelPrevisto(competencia);
       // simulação: aplica o aluguel inteiro do mês na Selic atual
       const aplica = opts.aplicarAluguelPrevisto ? aluguel : 0;
       const rendimento = passo(aluguel, aplica ? [{ valor: aplica, selic: opts.selicAtual }] : []);
-      registrar(m, true, null, aluguel, aplica, aplica ? opts.selicAtual : null, rendimento);
+      registrar(m, competencia, true, null, aluguel, aplica, aplica ? opts.selicAtual : null, rendimento);
     }
   }
 
