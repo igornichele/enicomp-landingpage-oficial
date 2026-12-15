@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useRef, useEffect, useTransition } from "react";
-import { adicionarAluguel, adicionarAporte, entrar, excluir, type Estado } from "./actions";
+import { adicionarAluguel, adicionarLancamento, entrar, excluir, type Estado } from "./actions";
 
 const campo =
   "w-full rounded-md border border-border bg-white px-3 py-2 text-sm outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-400/20";
@@ -35,29 +35,43 @@ export function LoginForm() {
   );
 }
 
-export function AporteForm() {
-  const [estado, acao, pendente] = useActionState(adicionarAporte, undefined);
+export function LancamentoForm() {
+  const [estado, acao, pendente] = useActionState(adicionarLancamento, undefined);
   const ref = useLimparAoSalvar(estado);
   return (
-    <form ref={ref} action={acao} className="grid gap-3 sm:grid-cols-[140px_1fr_150px_130px_auto] sm:items-end">
+    <form ref={ref} action={acao} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[150px_150px_1fr_1fr_130px_150px_auto] lg:items-end">
       <div>
-        <label className={rotulo}>Mês</label>
-        <input name="mes" type="month" required className={campo} />
+        <label className={rotulo}>Data</label>
+        <input name="data" type="date" required className={campo} />
       </div>
       <div>
-        <label className={rotulo}>Descrição</label>
-        <input name="descricao" placeholder="Ex.: telhado, terreno, portão" className={campo} />
+        <label className={rotulo}>Tipo</label>
+        <select name="tipo" className={campo} defaultValue="saida">
+          <option value="saida">Gasto</option>
+          <option value="entrada">Entrada de capital</option>
+        </select>
+      </div>
+      <div>
+        <label className={rotulo}>Evento</label>
+        <input name="evento" required placeholder="Ex.: material de construção" className={campo} />
+      </div>
+      <div>
+        <label className={rotulo}>Fornecedor</label>
+        <input name="fornecedor" placeholder="Ex.: Leal" className={campo} />
       </div>
       <div>
         <label className={rotulo}>Valor (R$)</label>
-        <input name="valor" inputMode="decimal" required placeholder="10.000,00" className={campo} />
+        <input name="valor" inputMode="decimal" required placeholder="1.000,00" className={campo} />
       </div>
       <div>
-        <label className={rotulo}>Selic % a.a.</label>
-        <input name="selic" inputMode="decimal" placeholder="automática" className={campo} />
+        <label className={rotulo}>Pago por</label>
+        <select name="origem" className={campo} defaultValue="caixa">
+          <option value="caixa">Caixa da obra</option>
+          <option value="fora">Fora do caixa</option>
+        </select>
       </div>
-      <button className={botao} disabled={pendente}>{pendente ? "Salvando..." : "Adicionar"}</button>
-      <div className="sm:col-span-5">
+      <button className={botao} disabled={pendente}>{pendente ? "Salvando..." : "Lançar"}</button>
+      <div className="sm:col-span-2 lg:col-span-7">
         <Aviso estado={estado} />
       </div>
     </form>
@@ -68,10 +82,14 @@ export function AluguelForm({ inquilino, bruto }: { inquilino: string; bruto: st
   const [estado, acao, pendente] = useActionState(adicionarAluguel, undefined);
   const ref = useLimparAoSalvar(estado);
   return (
-    <form ref={ref} action={acao} className="grid gap-3 sm:grid-cols-[140px_1fr_130px_130px_1fr_auto] sm:items-end">
+    <form ref={ref} action={acao} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[140px_150px_1fr_120px_120px_1fr_auto] lg:items-end">
       <div>
-        <label className={rotulo}>Mês</label>
+        <label className={rotulo}>Mês do aluguel</label>
         <input name="mes" type="month" required className={campo} />
+      </div>
+      <div>
+        <label className={rotulo}>Pago em</label>
+        <input name="pago_em" type="date" className={campo} />
       </div>
       <div>
         <label className={rotulo}>Inquilino</label>
@@ -90,14 +108,14 @@ export function AluguelForm({ inquilino, bruto }: { inquilino: string; bruto: st
         <input name="observacao" placeholder="Ex.: água e esgoto" className={campo} />
       </div>
       <button className={botao} disabled={pendente}>{pendente ? "Salvando..." : "Adicionar"}</button>
-      <div className="sm:col-span-6">
+      <div className="sm:col-span-2 lg:col-span-7">
         <Aviso estado={estado} />
       </div>
     </form>
   );
 }
 
-export function ExcluirBotao({ tipo, id, nome }: { tipo: "aporte" | "aluguel"; id: number; nome: string }) {
+export function ExcluirBotao({ tipo, id, nome }: { tipo: "lancamento" | "aluguel"; id: number; nome: string }) {
   const [pendente, iniciar] = useTransition();
   return (
     <button

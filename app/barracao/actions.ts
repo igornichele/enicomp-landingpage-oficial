@@ -3,8 +3,7 @@
 import { cookies } from "next/headers";
 import { refresh } from "next/cache";
 import { autenticado, COOKIE, senhaConfere, tokenEsperado } from "@/lib/barracao/auth";
-import { garantirSchema, sql } from "@/lib/barracao/db";
-import { selicDoMes } from "@/lib/barracao/selic";
+import { garantirSchema, garantirSelic, sql } from "@/lib/barracao/db";
 
 export type Estado = { erro?: string; ok?: string } | undefined;
 
@@ -42,26 +41,23 @@ export async function sair() {
   refresh();
 }
 
-export async function adicionarAporte(_: Estado, form: FormData): Promise<Estado> {
+export async function adicionarLancamento(_: Estado, form: FormData): Promise<Estado> {
   await exigirLogin();
-  const mes = texto(form.get("mes")); // AAAA-MM
+  const data = texto(form.get("data")); // AAAA-MM-DD
+  const tipo = form.get("tipo") === "entrada" ? "entrada" : "saida";
+  const origem = form.get("origem") === "fora" ? "fora" : "caixa";
   const valor = numero(form.get("valor"));
-  const descricao = texto(form.get("descricao"));
-  if (!/^\d{4}-\d{2}$/.test(mes)) return { erro: "Informe o mês do investimento." };
+  const evento = texto(form.get("evento")).toUpperCase();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) return { erro: "Informe a data." };
   if (!(valor > 0)) return { erro: "Informe um valor maior que zero." };
-  const data = `${mes}-01`;
-
-  let selic = numero(form.get("selic"));
-  if (!(selic > 0)) {
-    const doBC = await selicDoMes(data);
-    if (doBC === null) return { erro: "Não consegui buscar a Selic no Banco Central. Preencha a Selic do mês à mão." };
-    selic = doBC;
-  }
+  if (!evento) return { erro: "Informe o que foi (evento)." };
 
   await garantirSchema();
-  await sql()`INSERT INTO barracao_aportes (data, descricao, valor, selic) VALUES (${data}, ${descricao}, ${valor}, ${selic})`;
+  await sql()`INSERT INTO barracao_lancamentos (data, tipo, origem, evento, fornecedor, valor)
+    VALUES (${data}, ${tipo}, ${tipo === "entrada" ? "caixa" : origem}, ${evento}, ${texto(form.get("fornecedor")).toUpperCase()}, ${valor})`;
+  if (tipo === "saida") await garantirSelic([data]);
   refresh();
-  return { ok: `Investimento salvo (Selic ${selic.toFixed(2).replace(".", ",")}% a.a.).` };
+  return { ok: tipo === "saida" ? "Gasto lançado. O retorno já foi recalculado." : "Entrada de capital lançada." };
 }
 
 export async function adicionarAluguel(_: Estado, form: FormData): Promise<Estado> {
@@ -76,16 +72,17 @@ export async function adicionarAluguel(_: Estado, form: FormData): Promise<Estad
   if (descontos > bruto) return { erro: "Os descontos passam do valor do aluguel." };
 
   await garantirSchema();
-  await sql()`INSERT INTO barracao_alugueis (competencia, inquilino, bruto, descontos, observacao)
-    VALUES (${`${mes}-01`}, ${texto(form.get("inquilino"))}, ${bruto}, ${descontos}, ${texto(form.get("observacao"))})`;
+  const pagoEm = texto(form.get("pago_em"));
+  await sql()`INSERT INTO barracao_alugueis (competencia, pago_em, inquilino, bruto, descontos, observacao)
+    VALUES (${`${mes}-01`}, ${/^\d{4}-\d{2}-\d{2}$/.test(pagoEm) ? pagoEm : null}, ${texto(form.get("inquilino"))}, ${bruto}, ${descontos}, ${texto(form.get("observacao"))})`;
   refresh();
   return { ok: "Aluguel salvo." };
 }
 
-export async function excluir(tipo: "aporte" | "aluguel", id: number) {
+export async function excluir(tipo: "lancamento" | "aluguel", id: number) {
   await exigirLogin();
   if (!Number.isInteger(id)) return;
-  if (tipo === "aporte") await sql()`DELETE FROM barracao_aportes WHERE id = ${id}`;
+  if (tipo === "lancamento") await sql()`DELETE FROM barracao_lancamentos WHERE id = ${id}`;
   else await sql()`DELETE FROM barracao_alugueis WHERE id = ${id}`;
   refresh();
 }
