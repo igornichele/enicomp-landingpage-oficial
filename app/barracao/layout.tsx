@@ -2,7 +2,7 @@ import type { Viewport } from "next";
 import "./light.css";
 
 export const viewport: Viewport = {
-  themeColor: "#f7f6f9",
+  themeColor: "#f5f8f6",
   colorScheme: "light",
 };
 

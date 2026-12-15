@@ -27,7 +27,7 @@ const quando = (p: Previsao) =>
 
 function Card({ titulo, valor, detalhe, destaque }: { titulo: string; valor: string; detalhe?: React.ReactNode; destaque?: boolean }) {
   return (
-    <div className={`rounded-xl border p-5 ${destaque ? "border-fuchsia-300 bg-fuchsia-50" : "border-border bg-card shadow-sm"}`}>
+    <div className={`rounded-xl border p-5 ${destaque ? "border-emerald-300 bg-emerald-50" : "border-border bg-card shadow-sm"}`}>
       <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{titulo}</p>
       <p className="mt-2 text-2xl font-bold tabular-nums">{valor}</p>
       {detalhe && <div className="mt-1 text-sm text-muted-foreground">{detalhe}</div>}
@@ -119,7 +119,7 @@ export default async function BarracaoPage() {
               <span className="font-semibold tabular-nums">{pct(recuperado)}</span>
             </div>
             <div className="mt-2 h-3 overflow-hidden rounded-full bg-muted">
-              <div className="h-full rounded-full bg-gradient-to-r from-fuchsia-500 to-cyan-500" style={{ width: `${recuperado}%` }} />
+              <div className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-green-400" style={{ width: `${recuperado}%` }} />
             </div>
             {r.aluguelReferencia > 0 && (
               <p className="mt-3 text-sm text-muted-foreground">
