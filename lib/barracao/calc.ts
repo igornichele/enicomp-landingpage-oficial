@@ -35,6 +35,27 @@ export type Aplicacao = {
   observacao: string;
 };
 
+// Valores do contrato de locação (ficam no banco, não no código).
+export type Contrato = {
+  inicio: string; // AAAA-MM-DD
+  fim: string;
+  valorAno1: number;
+  valorAno2: number;
+  indice: string; // reajuste anual a partir do 3º ano
+  inquilino: string;
+  indicePrevisto: number | null; // % ao ano usado na previsão; null = variação dos últimos 12 meses
+};
+
+// Aluguel previsto pelo contrato para a competência m: o 1º ano começa no mês
+// seguinte ao início; 2º ano com o valor fixo; do 3º em diante, corrigido
+// todo ano pelo índice (estimado pelo acumulado dos últimos 12 meses).
+export function aluguelDoContrato(c: Contrato, m: number, indiceAnual: number) {
+  const ano = Math.floor((m - (mesIndex(c.inicio) + 1)) / 12) + 1;
+  if (ano <= 1) return c.valorAno1;
+  if (ano === 2) return c.valorAno2;
+  return c.valorAno2 * Math.pow(1 + indiceAnual / 100, ano - 2);
+}
+
 export type Linha = {
   mes: number;
   previsto: boolean;
@@ -56,7 +77,7 @@ export type Resultado = {
   rendimento: number; // rendimento acumulado das aplicações
   recuperado: number;
   aplicado: number; // total já aplicado
-  aluguelReferencia: number;
+  aluguelReferencia: number; // aluguel previsto para o próximo mês
   selicAtual: number;
   mesBase: number;
   comSelic: Previsao;
@@ -103,14 +124,15 @@ export function calcular(
   lancamentos: Lancamento[],
   alugueis: Aluguel[],
   aplicacoesLancadas: Aplicacao[],
-  opts: { selicAtual: number; aluguelRef?: number; mesesPrevistos?: number },
+  opts: { selicAtual: number; contrato?: Contrato | null; indiceAnual?: number; mesesPrevistos?: number; ateSePagar?: boolean; aplicarAluguelPrevisto?: boolean },
 ): Resultado | null {
   const gastos = gastosPorMes(lancamentos);
   if (!gastos.length) return null;
   const custo = gastos.reduce((s, g) => s + g.valor, 0);
   const custoAte = (m: number) => gastos.filter((g) => g.mes <= m).reduce((s, g) => s + g.valor, 0);
   const ultimoGasto = gastos.at(-1)!.mes;
-  const aluguelRef = opts.aluguelRef ?? aluguelDeReferencia(alugueis);
+  const ultimoBruto = aluguelDeReferencia(alugueis);
+  const aluguelPrevisto = (m: number) => (opts.contrato ? aluguelDoContrato(opts.contrato, m, opts.indiceAnual ?? 0) : ultimoBruto);
   const mesesPrevistos = opts.mesesPrevistos ?? 12;
 
   const aluguelPorMes = new Map<number, Aluguel[]>();
@@ -125,6 +147,7 @@ export function calcular(
   }
   const mesesReais = [...aluguelPorMes.keys(), ...aplicPorMes.keys()];
   const mesBase = mesesReais.length ? Math.max(...mesesReais) : ultimoGasto;
+  const aluguelRef = aluguelPrevisto(mesBase + 1);
 
   const aplicadoTotal = aplicacoesLancadas.reduce((s, a) => s + a.valor, 0);
 
@@ -153,7 +176,7 @@ export function calcular(
   const registrar = (m: number, previsto: boolean, aluguel: Aluguel | null, entrada: number, aplicado: number, selic: number | null, rendimento: number) => {
     const investimento = custoAte(m);
     const rec = recebido + rendimentoAcum;
-    if (!previsto || previstas < mesesPrevistos) {
+    if (!previsto || opts.ateSePagar || previstas < mesesPrevistos) {
       linhas.push({ mes: m, previsto, aluguel, investimento, entrada, aplicado, selic, rendimento, recuperado: rec, saldo: rec - investimento });
       if (previsto) previstas++;
     }
@@ -177,9 +200,12 @@ export function calcular(
   // continua rendendo. Não supõe aplicações novas: cada uma lançada recalcula.
   if (aluguelRef > 0) {
     for (let m = mesBase + 1; m <= mesBase + LIMITE_MESES; m++) {
-      if (comSelic !== null && semSelic !== null && previstas >= mesesPrevistos) break;
-      const rendimento = passo(aluguelRef, []);
-      registrar(m, true, null, aluguelRef, 0, null, rendimento);
+      if (opts.ateSePagar ? comSelic !== null : comSelic !== null && semSelic !== null && previstas >= mesesPrevistos) break;
+      const aluguel = aluguelPrevisto(m);
+      // simulação: aplica o aluguel inteiro do mês na Selic atual
+      const aplica = opts.aplicarAluguelPrevisto ? aluguel : 0;
+      const rendimento = passo(aluguel, aplica ? [{ valor: aplica, selic: opts.selicAtual }] : []);
+      registrar(m, true, null, aluguel, aplica, aplica ? opts.selicAtual : null, rendimento);
     }
   }
 

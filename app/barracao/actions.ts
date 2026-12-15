@@ -98,6 +98,27 @@ export async function adicionarAplicacao(_: Estado, form: FormData): Promise<Est
   return { ok: `Aplicação salva a ${selic.toFixed(2).replace(".", ",")}% a.a. Previsão recalculada.` };
 }
 
+export async function salvarPremissas(_: Estado, form: FormData): Promise<Estado> {
+  await exigirLogin();
+  const inicio = texto(form.get("inicio"));
+  const fim = texto(form.get("fim"));
+  const ano1 = numero(form.get("valor_ano1"));
+  const ano2 = numero(form.get("valor_ano2"));
+  const indice = texto(form.get("indice")).toUpperCase() || "INPC";
+  const previstoTxt = texto(form.get("indice_previsto"));
+  const previsto = previstoTxt ? numero(previstoTxt) : null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(inicio) || !/^\d{4}-\d{2}-\d{2}$/.test(fim)) return { erro: "Informe início e fim do contrato." };
+  if (!(ano1 > 0) || !(ano2 > 0)) return { erro: "Informe os aluguéis do 1º e do 2º ano." };
+  if (previsto !== null && !Number.isFinite(previsto)) return { erro: "INPC previsto inválido." };
+  await garantirSchema();
+  await sql()`INSERT INTO barracao_contrato (id, inicio, fim, valor_ano1, valor_ano2, indice, indice_previsto, inquilino)
+    VALUES (1, ${inicio}, ${fim}, ${ano1}, ${ano2}, ${indice}, ${previsto}, ${texto(form.get("inquilino"))})
+    ON CONFLICT (id) DO UPDATE SET inicio = EXCLUDED.inicio, fim = EXCLUDED.fim, valor_ano1 = EXCLUDED.valor_ano1,
+      valor_ano2 = EXCLUDED.valor_ano2, indice = EXCLUDED.indice, indice_previsto = EXCLUDED.indice_previsto, inquilino = EXCLUDED.inquilino`;
+  refresh();
+  return { ok: "Premissas salvas. Previsão recalculada." };
+}
+
 export async function excluir(tipo: "lancamento" | "aluguel" | "aplicacao", id: number) {
   await exigirLogin();
   if (!Number.isInteger(id)) return;

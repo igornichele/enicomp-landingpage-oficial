@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { autenticado } from "@/lib/barracao/auth";
 import { carregar } from "@/lib/barracao/db";
 import { calcular, gastosPorMes, mesExtenso, mesIndex, mesLabel, valorHoje, type Previsao } from "@/lib/barracao/calc";
-import { AluguelForm, AplicacaoForm, ExcluirBotao, LancamentoForm, LoginForm } from "./forms";
+import { AluguelForm, AplicacaoForm, ExcluirBotao, LancamentoForm, LoginForm, PremissasForm, PrevisaoRetorno } from "./forms";
+import type { Linha } from "@/lib/barracao/calc";
 import { sair } from "./actions";
 
 export const metadata: Metadata = {
@@ -45,7 +46,7 @@ function Mini({ titulo, valor }: { titulo: string; valor: string }) {
 
 function Secao({ titulo, children, sub }: { titulo: string; sub?: string; children: React.ReactNode }) {
   return (
-    <section className="rounded-xl border border-border bg-card p-5 shadow-sm md:p-6">
+    <section className="min-w-0 rounded-xl border border-border bg-card p-5 shadow-sm md:p-6">
       <h2 className="text-lg font-semibold">{titulo}</h2>
       {sub && <p className="mt-1 text-sm text-muted-foreground">{sub}</p>}
       <div className="mt-4">{children}</div>
@@ -58,6 +59,38 @@ const thR = `${th} text-right`;
 const td = "px-3 py-2 text-sm";
 const tdR = `${td} text-right tabular-nums`;
 const cor = (v: number) => (v < -0.005 ? "text-red-600" : "text-emerald-700");
+
+function LinhaRetorno({ l }: { l: Linha }) {
+  return (
+    <tr className={l.previsto ? "text-muted-foreground" : ""}>
+      <td className={td}>{l.previsto ? "previsto" : l.aluguel?.pagoEm ? dataBR(l.aluguel.pagoEm) : "-"}</td>
+      <td className={td}>{mesExtenso(l.mes)}</td>
+      <td className={tdR}>{brl(l.investimento)}</td>
+      <td className={tdR}>{brl(l.entrada)}</td>
+      <td className={tdR}>{l.aplicado ? brl(l.aplicado) : "-"}</td>
+      <td className={tdR}>{l.selic === null ? "-" : pct(l.selic)}</td>
+      <td className={tdR}>{l.rendimento ? brl(l.rendimento) : "-"}</td>
+      <td className={`${tdR} ${l.previsto ? "" : `font-semibold ${cor(l.saldo)}`}`}>{brl(l.saldo)}</td>
+    </tr>
+  );
+}
+
+function cenario(res: NonNullable<ReturnType<typeof calcular>>, simulado: boolean) {
+  const previstas = res.linhas.filter((l) => l.previsto);
+  const linha = (l: Linha) => <LinhaRetorno key={l.mes} l={l} />;
+  return {
+    proximas: previstas.slice(0, 12).map(linha),
+    resto: previstas.slice(12).map(linha),
+    ate: res.comSelic.mes !== null ? mesLabel(res.comSelic.mes) : "o fim",
+    resumo: (
+      <>
+        {simulado ? "Aplicando todo o aluguel líquido todo mês, se paga em " : "Se paga em "}
+        <b className="text-foreground">{quando(res.comSelic)}</b>
+        {simulado ? ", contando os aluguéis e o rendimento de tudo aplicado." : ", contando os aluguéis e o rendimento das aplicações lançadas."}
+      </>
+    ),
+  };
+}
 
 export default async function BarracaoPage() {
   if (!(await autenticado())) {
@@ -72,8 +105,12 @@ export default async function BarracaoPage() {
     );
   }
 
-  const { lancamentos, alugueis, aplicacoes, selicAtual } = await carregar();
-  const r = calcular(lancamentos, alugueis, aplicacoes, { selicAtual });
+  const { lancamentos, alugueis, aplicacoes, selicAtual, contrato, indiceAnual } = await carregar();
+  const indicePrevisao = contrato?.indicePrevisto ?? indiceAnual ?? 0;
+  const base = { selicAtual, contrato, indiceAnual: indicePrevisao, ateSePagar: true };
+  const r = calcular(lancamentos, alugueis, aplicacoes, base);
+  const rSim = calcular(lancamentos, alugueis, aplicacoes, { ...base, aplicarAluguelPrevisto: true });
+  const inicioContrato = contrato ? mesIndex(contrato.inicio) : 0;
   const ultimoAluguel = alugueis.at(-1);
   const recuperadoPct = r && r.custo > 0 ? Math.min(100, (r.recuperado / r.custo) * 100) : 0;
 
@@ -89,7 +126,7 @@ export default async function BarracaoPage() {
   }
 
   return (
-    <main className="mx-auto w-full max-w-6xl flex-1 space-y-6 px-4 py-8 md:px-6 md:py-12">
+    <main className="w-full flex-1 space-y-6 px-4 py-6 md:px-8 md:py-8 2xl:px-12">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold tracking-tight">Barracão</h1>
@@ -127,61 +164,62 @@ export default async function BarracaoPage() {
             </div>
             {r.aluguelReferencia > 0 && (
               <p className="mt-3 text-sm text-muted-foreground">
-                Previsão: todo mês entra o aluguel de <b className="text-foreground">{brl(r.aluguelReferencia)}</b>, e o que já foi aplicado continua rendendo a
-                Selic. Cada aplicação nova lançada recalcula. Faltam <b className="text-foreground">{brl(Math.max(0, r.custo - r.recuperado))}</b>.
+                {contrato ? (
+                  <>
+                    Previsão: entra todo mês o aluguel do contrato ({brl(contrato.valorAno1)} no 1º ano, {brl(contrato.valorAno2)} a partir de{" "}
+                    {mesLabel(inicioContrato + 13)} e, do 3º ano em diante, corrigido pelo {contrato.indice}
+                    {`, previsto em ${pct(indicePrevisao)} ao ano`}), e o que já foi aplicado continua rendendo a Selic.
+                  </>
+                ) : (
+                  <>
+                    Previsão: todo mês entra o aluguel de <b className="text-foreground">{brl(r.aluguelReferencia)}</b>, e o que já foi aplicado continua rendendo
+                    a Selic.
+                  </>
+                )}{" "}
+                Cada aplicação nova lançada recalcula. Faltam <b className="text-foreground">{brl(Math.max(0, r.custo - r.recuperado))}</b>.
               </p>
             )}
           </div>
 
-          <Secao
-            titulo="Retorno do capital investido"
-            sub="Retorno = aluguéis recebidos + rendimento das aplicações. O valor aplicado não conta como retorno, só o que ele rende (a Selic do mês da aplicação). Saldo = retorno menos o investimento. Linhas em cinza são previsão."
-          >
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[900px]">
-                <thead className="border-b border-border">
-                  <tr>
-                    <th className={th}>Data</th>
-                    <th className={th}>Aluguel</th>
-                    <th className={thR}>Investimento</th>
-                    <th className={thR}>Entrada</th>
-                    <th className={thR}>Aplicado</th>
-                    <th className={thR}>Selic</th>
-                    <th className={thR}>Rendimento</th>
-                    <th className={thR}>Saldo</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border/60">
-                  {r.linhas.map((l) => (
-                    <tr key={l.mes} className={l.previsto ? "text-muted-foreground" : ""}>
-                      <td className={td}>{l.previsto ? "previsto" : l.aluguel?.pagoEm ? dataBR(l.aluguel.pagoEm) : "-"}</td>
-                      <td className={td}>{mesExtenso(l.mes)}</td>
-                      <td className={tdR}>{brl(l.investimento)}</td>
-                      <td className={tdR}>{brl(l.entrada)}</td>
-                      <td className={tdR}>{l.aplicado ? brl(l.aplicado) : "-"}</td>
-                      <td className={tdR}>{l.selic === null ? "-" : pct(l.selic)}</td>
-                      <td className={tdR}>{l.rendimento ? brl(l.rendimento) : "-"}</td>
-                      <td className={`${tdR} ${l.previsto ? "" : `font-semibold ${cor(l.saldo)}`}`}>{brl(l.saldo)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <p className="mt-3 text-sm text-muted-foreground">
-              Se paga em <b className="text-foreground">{quando(r.comSelic)}</b>, contando os aluguéis e o rendimento das aplicações.
-            </p>
-          </Secao>
         </>
       ) : (
         <p className="rounded-xl border border-dashed border-border p-6 text-sm text-muted-foreground">Lance o primeiro gasto da obra para o cálculo aparecer.</p>
       )}
 
       <Secao
+        titulo="Premissas da previsão"
+        sub="Valores do contrato de locação e o índice previsto para os reajustes. Mudou alguma coisa, salve aqui e a previsão é recalculada."
+      >
+        <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <Mini titulo={contrato ? `1º ano (até ${mesLabel(inicioContrato + 12)})` : "1º ano"} valor={contrato ? brl(contrato.valorAno1) : "-"} />
+          <Mini titulo={contrato ? `2º ano (de ${mesLabel(inicioContrato + 13)})` : "2º ano"} valor={contrato ? brl(contrato.valorAno2) : "-"} />
+          <Mini
+            titulo={`3º ano em diante: + ${contrato?.indice ?? "índice"} ao ano`}
+            valor={`${pct(indicePrevisao)} ${contrato?.indicePrevisto != null ? "(previsto)" : "(últimos 12 meses)"}`}
+          />
+          <Mini titulo="Selic atual (para as aplicações)" valor={`${pct(selicAtual)} a.a.`} />
+        </div>
+        <PremissasForm
+          indice12m={indiceAnual !== null ? pct(indiceAnual) : null}
+          inicial={{
+            inicio: contrato?.inicio ?? "",
+            fim: contrato?.fim ?? "",
+            valorAno1: contrato ? contrato.valorAno1.toLocaleString("pt-BR", { minimumFractionDigits: 2 }) : "",
+            valorAno2: contrato ? contrato.valorAno2.toLocaleString("pt-BR", { minimumFractionDigits: 2 }) : "",
+            indice: contrato?.indice ?? "INPC",
+            indicePrevisto: contrato?.indicePrevisto != null ? String(contrato.indicePrevisto).replace(".", ",") : "",
+            inquilino: contrato?.inquilino ?? "",
+          }}
+        />
+      </Secao>
+
+      <div className="grid gap-6 xl:grid-cols-2">
+      <Secao
         titulo="Aluguéis"
-        sub="Cada aluguel recebido. O líquido (bruto menos descontos) entra no retorno. A previsão usa o bruto do último mês, porque os descontos costumam ser pontuais."
+        sub="Cada aluguel recebido. O líquido (bruto menos descontos) entra no retorno. A previsão usa os valores do contrato, sem os descontos, que costumam ser pontuais."
       >
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[720px]">
+          <table className="w-full min-w-[640px]">
             <thead className="border-b border-border">
               <tr>
                 <th className={th}>Mês</th>
@@ -203,7 +241,7 @@ export default async function BarracaoPage() {
                   <td className={tdR}>{brl(a.bruto)}</td>
                   <td className={tdR}>{a.descontos ? brl(a.descontos) : "-"}</td>
                   <td className={tdR}>{brl(a.liquido)}</td>
-                  <td className={`${td} text-muted-foreground`}>{a.observacao}</td>
+                  <td className={`${td} min-w-[180px] text-muted-foreground`}>{a.observacao}</td>
                   <td className={`${td} text-right`}>
                     <ExcluirBotao tipo="aluguel" id={a.id} nome={`o aluguel de ${mesExtenso(mesIndex(a.competencia))}`} />
                   </td>
@@ -226,7 +264,7 @@ export default async function BarracaoPage() {
       >
         {aplicacoes.length ? (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px]">
+            <table className="w-full min-w-[640px]">
               <thead className="border-b border-border">
                 <tr>
                   <th className={th}>Data</th>
@@ -273,6 +311,37 @@ export default async function BarracaoPage() {
           <AplicacaoForm />
         </div>
       </Secao>
+      </div>
+
+      {r && (
+        <Secao
+          titulo="Retorno do capital investido"
+          sub="Retorno = aluguéis recebidos + rendimento das aplicações. O valor aplicado não conta como retorno, só o que ele rende (a Selic do mês da aplicação). Saldo = retorno menos o investimento. Linhas em cinza são previsão."
+        >
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[900px]">
+              <thead className="border-b border-border">
+                <tr>
+                  <th className={th}>Data</th>
+                  <th className={th}>Aluguel</th>
+                  <th className={thR}>Investimento</th>
+                  <th className={thR}>Entrada</th>
+                  <th className={thR}>Aplicado</th>
+                  <th className={thR}>Selic</th>
+                  <th className={thR}>Rendimento</th>
+                  <th className={thR}>Saldo</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/60">
+                {r.linhas.filter((l) => !l.previsto).map((l) => (
+                  <LinhaRetorno key={l.mes} l={l} />
+                ))}
+                <PrevisaoRetorno normal={cenario(r, false)} simulado={cenario(rSim!, true)} />
+              </tbody>
+            </table>
+          </div>
+        </Secao>
+      )}
 
       <Secao titulo="Gastos da obra" sub="Os gastos das planilhas de construção, por mês. Clique no mês para ver os lançamentos. Gasto novo aumenta o investimento e recalcula a previsão.">
         <div className="hidden grid-cols-[1fr_100px_160px] gap-3 border-b border-border px-3 pb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground sm:grid">
@@ -349,8 +418,9 @@ export default async function BarracaoPage() {
             mês, na Selic do mês da aplicação. O barracão se paga quando o retorno chega no investimento.
           </li>
           <li>
-            <b className="text-foreground">Previsão:</b> daqui pra frente, entra todo mês o aluguel contratado (bruto do último mês) e as aplicações já lançadas
-            continuam rendendo. Não supõe aplicações futuras: cada uma lançada recalcula o prazo.
+            <b className="text-foreground">Previsão:</b> daqui pra frente, entra todo mês o aluguel do contrato (1º ano, 2º ano e, depois, corrigido todo ano pelo
+            índice do contrato, estimado pela variação dos últimos 12 meses) e as aplicações já lançadas continuam rendendo. Não supõe aplicações futuras:
+            cada uma lançada recalcula o prazo.
           </li>
           <li>Selic bruta, sem descontar imposto de renda da aplicação nem do aluguel.</li>
         </ul>

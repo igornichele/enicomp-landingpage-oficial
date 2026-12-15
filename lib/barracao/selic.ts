@@ -15,3 +15,19 @@ export async function selicDoMes(dataISO: string): Promise<number | null> {
     return null;
   }
 }
+
+// Variação acumulada do INPC nos últimos 12 meses (série 188 do SGS), em %.
+export async function inpc12Meses(): Promise<number | null> {
+  try {
+    const res = await fetch("https://api.bcb.gov.br/dados/serie/bcdata.sgs.188/dados/ultimos/12?formato=json", {
+      next: { revalidate: 86400 },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) return null;
+    const dados = (await res.json()) as { valor: string }[];
+    if (dados.length < 12) return null;
+    return (dados.reduce((acc, d) => acc * (1 + Number(d.valor) / 100), 1) - 1) * 100;
+  } catch {
+    return null;
+  }
+}
