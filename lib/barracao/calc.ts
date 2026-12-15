@@ -1,9 +1,10 @@
 // Retorno do capital do barracão. Puro, sem acesso a banco, para poder testar.
 //
 // Custo: a soma dos gastos da obra (não rende nada, é o que precisa voltar).
-// Retorno: o aluguel de cada mês é aplicado e rende, todo mês, a Selic do mês
-// em que foi aplicado. O barracão se paga quando aluguéis + rendimento
-// alcançam o custo. Sem Selic, só soma os aluguéis.
+// Retorno: os aluguéis recebidos, mais o rendimento do que for aplicado. Cada
+// aplicação (lançada à parte, pode ser só uma parte do aluguel) rende todo mês
+// a Selic do mês em que foi feita. O barracão se paga quando aluguéis +
+// rendimento alcançam o custo. Sem Selic, só soma os aluguéis.
 
 export type Lancamento = {
   id: number;
@@ -23,7 +24,13 @@ export type Aluguel = {
   bruto: number;
   descontos: number;
   liquido: number;
-  aplicado: number; // quanto foi para a Selic (padrão: o líquido)
+  observacao: string;
+};
+
+export type Aplicacao = {
+  id: number;
+  data: string; // AAAA-MM-DD
+  valor: number;
   selic: number; // % ao ano no mês da aplicação
   observacao: string;
 };
@@ -35,7 +42,7 @@ export type Linha = {
   investimento: number; // custo da obra até o mês
   entrada: number; // aluguel líquido do mês
   aplicado: number; // quanto foi aplicado no mês
-  selic: number; // Selic da aplicação do mês
+  selic: number | null; // Selic da aplicação do mês
   rendimento: number; // quanto as aplicações renderam no mês
   recuperado: number; // aluguéis + rendimento acumulados
   saldo: number; // recuperado - investimento
@@ -48,7 +55,10 @@ export type Resultado = {
   recebido: number; // aluguéis líquidos
   rendimento: number; // rendimento acumulado das aplicações
   recuperado: number;
+  aplicado: number; // total já aplicado
   aluguelReferencia: number;
+  aplicacaoPrevista: number; // quanto a previsão supõe aplicar por mês
+  aplicacaoPrevistaEstimada: boolean; // true = sem aplicação lançada ainda, supõe o aluguel inteiro
   selicAtual: number;
   mesBase: number;
   comSelic: Previsao;
@@ -94,6 +104,7 @@ export function gastosPorMes(lancamentos: Lancamento[]) {
 export function calcular(
   lancamentos: Lancamento[],
   alugueis: Aluguel[],
+  aplicacoesLancadas: Aplicacao[],
   opts: { selicAtual: number; aluguelRef?: number; mesesPrevistos?: number },
 ): Resultado | null {
   const gastos = gastosPorMes(lancamentos);
@@ -104,16 +115,27 @@ export function calcular(
   const aluguelRef = opts.aluguelRef ?? aluguelDeReferencia(alugueis);
   const mesesPrevistos = opts.mesesPrevistos ?? 12;
 
-  const porMes = new Map<number, Aluguel[]>();
+  const aluguelPorMes = new Map<number, Aluguel[]>();
   for (const a of alugueis) {
     const k = mesIndex(a.competencia);
-    porMes.set(k, [...(porMes.get(k) ?? []), a]);
+    aluguelPorMes.set(k, [...(aluguelPorMes.get(k) ?? []), a]);
   }
-  const mesesAluguel = [...porMes.keys()].sort((a, b) => a - b);
-  const mesBase = mesesAluguel.length ? mesesAluguel.at(-1)! : ultimoGasto;
+  const aplicPorMes = new Map<number, Aplicacao[]>();
+  for (const a of aplicacoesLancadas) {
+    const k = mesIndex(a.data);
+    aplicPorMes.set(k, [...(aplicPorMes.get(k) ?? []), a]);
+  }
+  const mesesReais = [...aluguelPorMes.keys(), ...aplicPorMes.keys()];
+  const mesBase = mesesReais.length ? Math.max(...mesesReais) : ultimoGasto;
+
+  // previsão de aplicação mensal: a média aplicada por mês desde o primeiro
+  // aluguel; sem nenhuma aplicação lançada, supõe o aluguel inteiro
+  const aplicadoTotal = aplicacoesLancadas.reduce((s, a) => s + a.valor, 0);
+  const mesesDesde = mesesReais.length ? mesBase - Math.min(...mesesReais) + 1 : 0;
+  const estimada = aplicacoesLancadas.length === 0;
+  const aplicacaoPrevista = estimada ? aluguelRef : aplicadoTotal / Math.max(1, mesesDesde);
 
   const aplicacoes: { valor: number; taxa: number }[] = [];
-  let caixa = 0; // aluguel recebido e não aplicado
   let recebido = 0;
   let rendimentoAcum = 0;
   let previstas = 0;
@@ -121,9 +143,7 @@ export function calcular(
   let comSelic: number | null = null;
   let semSelic: number | null = null;
 
-  const recuperado = () => aplicacoes.reduce((s, a) => s + a.valor, 0) + caixa;
-
-  const passo = (entrada: number, aplicado: number, selic: number) => {
+  const passo = (entrada: number, novas: { valor: number; selic: number }[]) => {
     // o que já estava aplicado rende a Selic do mês em que foi aplicado
     let rendimento = 0;
     for (const a of aplicacoes) {
@@ -132,15 +152,14 @@ export function calcular(
       rendimento += r;
     }
     rendimentoAcum += rendimento;
-    if (aplicado > 0) aplicacoes.push({ valor: aplicado, taxa: taxaMensal(selic) });
-    caixa += entrada - aplicado;
+    for (const n of novas) if (n.valor > 0) aplicacoes.push({ valor: n.valor, taxa: taxaMensal(n.selic) });
     recebido += entrada;
     return rendimento;
   };
 
-  const registrar = (m: number, previsto: boolean, aluguel: Aluguel | null, entrada: number, aplicado: number, selic: number, rendimento: number) => {
+  const registrar = (m: number, previsto: boolean, aluguel: Aluguel | null, entrada: number, aplicado: number, selic: number | null, rendimento: number) => {
     const investimento = custoAte(m);
-    const rec = recuperado();
+    const rec = recebido + rendimentoAcum;
     if (!previsto || previstas < mesesPrevistos) {
       linhas.push({ mes: m, previsto, aluguel, investimento, entrada, aplicado, selic, rendimento, recuperado: rec, saldo: rec - investimento });
       if (previsto) previstas++;
@@ -149,24 +168,24 @@ export function calcular(
     if (semSelic === null && m >= ultimoGasto && recebido >= custo - 0.005) semSelic = m;
   };
 
-  if (mesesAluguel.length) {
-    for (let m = mesesAluguel[0]; m <= mesBase; m++) {
-      const doMes = porMes.get(m) ?? [];
+  if (mesesReais.length) {
+    for (let m = Math.min(...mesesReais); m <= mesBase; m++) {
+      const doMes = aluguelPorMes.get(m) ?? [];
+      const aplic = aplicPorMes.get(m) ?? [];
       const entrada = doMes.reduce((s, a) => s + a.liquido, 0);
-      const aplicado = doMes.reduce((s, a) => s + a.aplicado, 0);
-      const selic = doMes[0]?.selic ?? opts.selicAtual;
-      const rendimento = passo(entrada, aplicado, selic);
-      registrar(m, false, doMes[0] ?? null, entrada, aplicado, selic, rendimento);
+      const aplicado = aplic.reduce((s, a) => s + a.valor, 0);
+      const rendimento = passo(entrada, aplic);
+      registrar(m, false, doMes[0] ?? null, entrada, aplicado, aplic[0]?.selic ?? null, rendimento);
     }
   }
-  const real = { recebido, rendimento: rendimentoAcum, recuperado: recuperado() };
+  const real = { recebido, rendimento: rendimentoAcum };
 
-  // previsão: aluguel de referência todo mês, aplicado na Selic atual
+  // previsão: aluguel de referência todo mês e a aplicação prevista na Selic atual
   if (aluguelRef > 0) {
     for (let m = mesBase + 1; m <= mesBase + LIMITE_MESES; m++) {
       if (comSelic !== null && semSelic !== null && previstas >= mesesPrevistos) break;
-      const rendimento = passo(aluguelRef, aluguelRef, opts.selicAtual);
-      registrar(m, true, null, aluguelRef, aluguelRef, opts.selicAtual, rendimento);
+      const rendimento = passo(aluguelRef, [{ valor: aplicacaoPrevista, selic: opts.selicAtual }]);
+      registrar(m, true, null, aluguelRef, aplicacaoPrevista, opts.selicAtual, rendimento);
     }
   }
 
@@ -175,8 +194,11 @@ export function calcular(
     custo,
     recebido: real.recebido,
     rendimento: real.rendimento,
-    recuperado: real.recuperado,
+    recuperado: real.recebido + real.rendimento,
+    aplicado: aplicadoTotal,
     aluguelReferencia: aluguelRef,
+    aplicacaoPrevista,
+    aplicacaoPrevistaEstimada: estimada,
     selicAtual: opts.selicAtual,
     mesBase,
     comSelic: prev(comSelic),
@@ -184,3 +206,9 @@ export function calcular(
     linhas,
   };
 }
+
+// Quanto uma aplicação vale hoje, rendendo a Selic do mês dela.
+export const valorHoje = (a: Aplicacao, hoje = new Date()) => {
+  const meses = Math.max(0, hoje.getFullYear() * 12 + hoje.getMonth() - mesIndex(a.data));
+  return a.valor * Math.pow(1 + taxaMensal(a.selic), meses);
+};

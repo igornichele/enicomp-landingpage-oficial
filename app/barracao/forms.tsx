@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useRef, useEffect, useTransition } from "react";
-import { adicionarAluguel, adicionarLancamento, entrar, excluir, type Estado } from "./actions";
+import { adicionarAluguel, adicionarAplicacao, adicionarLancamento, entrar, excluir, type Estado } from "./actions";
 
 const campo =
   "w-full rounded-md border border-border bg-white px-3 py-2 text-sm outline-none focus:border-emerald-400 focus:ring-2 focus:ring-emerald-400/20";
@@ -103,15 +103,7 @@ export function AluguelForm({ inquilino, bruto }: { inquilino: string; bruto: st
         <label className={rotulo}>Descontos (R$)</label>
         <input name="descontos" inputMode="decimal" placeholder="0,00" className={campo} />
       </div>
-      <div>
-        <label className={rotulo}>Aplicado na Selic (R$)</label>
-        <input name="aplicado" inputMode="decimal" placeholder="o líquido" className={campo} />
-      </div>
-      <div>
-        <label className={rotulo}>Selic % a.a.</label>
-        <input name="selic" inputMode="decimal" placeholder="automática" className={campo} />
-      </div>
-      <div className="lg:col-span-2">
+      <div className="sm:col-span-2 lg:col-span-4">
         <label className={rotulo}>Observação</label>
         <input name="observacao" placeholder="Ex.: água e esgoto" className={campo} />
       </div>
@@ -123,7 +115,36 @@ export function AluguelForm({ inquilino, bruto }: { inquilino: string; bruto: st
   );
 }
 
-export function ExcluirBotao({ tipo, id, nome }: { tipo: "lancamento" | "aluguel"; id: number; nome: string }) {
+export function AplicacaoForm() {
+  const [estado, acao, pendente] = useActionState(adicionarAplicacao, undefined);
+  const ref = useLimparAoSalvar(estado);
+  return (
+    <form ref={ref} action={acao} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[160px_160px_140px_1fr_auto] lg:items-end">
+      <div>
+        <label className={rotulo}>Data da aplicação</label>
+        <input name="data" type="date" required className={campo} />
+      </div>
+      <div>
+        <label className={rotulo}>Valor aplicado (R$)</label>
+        <input name="valor" inputMode="decimal" required placeholder="5.000,00" className={campo} />
+      </div>
+      <div>
+        <label className={rotulo}>Selic % a.a.</label>
+        <input name="selic" inputMode="decimal" placeholder="automática" className={campo} />
+      </div>
+      <div>
+        <label className={rotulo}>Observação</label>
+        <input name="observacao" placeholder="Ex.: CDB, Tesouro Selic" className={campo} />
+      </div>
+      <button className={botao} disabled={pendente}>{pendente ? "Salvando..." : "Lançar aplicação"}</button>
+      <div className="sm:col-span-2 lg:col-span-5">
+        <Aviso estado={estado} />
+      </div>
+    </form>
+  );
+}
+
+export function ExcluirBotao({ tipo, id, nome }: { tipo: "lancamento" | "aluguel" | "aplicacao"; id: number; nome: string }) {
   const [pendente, iniciar] = useTransition();
   return (
     <button

@@ -1,6 +1,6 @@
 import "server-only";
 import { neon } from "@neondatabase/serverless";
-import { mesIndex, type Aluguel, type Lancamento } from "./calc";
+import { type Aluguel, type Aplicacao, type Lancamento } from "./calc";
 import { selicDoMes } from "./selic";
 
 const url = process.env.BARRACAO_DATABASE_URL;
@@ -39,8 +39,14 @@ export function garantirSchema() {
       criado_em TIMESTAMPTZ NOT NULL DEFAULT now()
     )`;
     await db`ALTER TABLE barracao_alugueis ADD COLUMN IF NOT EXISTS pago_em DATE`;
-    await db`ALTER TABLE barracao_alugueis ADD COLUMN IF NOT EXISTS aplicado NUMERIC(14,2)`;
-    await db`ALTER TABLE barracao_alugueis ADD COLUMN IF NOT EXISTS selic NUMERIC(6,2)`;
+    await db`CREATE TABLE IF NOT EXISTS barracao_aplicacoes (
+      id SERIAL PRIMARY KEY,
+      data DATE NOT NULL,
+      valor NUMERIC(14,2) NOT NULL,
+      selic NUMERIC(6,2) NOT NULL,
+      observacao TEXT NOT NULL DEFAULT '',
+      criado_em TIMESTAMPTZ NOT NULL DEFAULT now()
+    )`;
   })().catch((e) => {
     schemaPronto = null;
     throw e;
@@ -64,27 +70,21 @@ export async function garantirSelic(mesesISO: string[]) {
 export async function carregar(): Promise<{
   lancamentos: Lancamento[];
   alugueis: Aluguel[];
+  aplicacoes: Aplicacao[];
   selicAtual: number;
 }> {
   await garantirSchema();
   const db = sql();
   // Selic do mês atual (usada na previsão), gravada uma vez por mês
   await garantirSelic([new Date().toISOString().slice(0, 10)]);
-  const [la, al, se] = await Promise.all([
+  const [la, al, ap, se] = await Promise.all([
     db`SELECT id, to_char(data, 'YYYY-MM-DD') AS data, tipo, origem, evento, fornecedor, valor FROM barracao_lancamentos ORDER BY data, id`,
-    db`SELECT id, to_char(competencia, 'YYYY-MM-DD') AS competencia, to_char(pago_em, 'YYYY-MM-DD') AS pago_em, inquilino, bruto, descontos, aplicado, selic, observacao FROM barracao_alugueis ORDER BY competencia, id`,
-    db`SELECT to_char(mes, 'YYYY-MM-DD') AS mes, taxa FROM barracao_selic ORDER BY mes`,
+    db`SELECT id, to_char(competencia, 'YYYY-MM-DD') AS competencia, to_char(pago_em, 'YYYY-MM-DD') AS pago_em, inquilino, bruto, descontos, observacao FROM barracao_alugueis ORDER BY competencia, id`,
+    db`SELECT id, to_char(data, 'YYYY-MM-DD') AS data, valor, selic, observacao FROM barracao_aplicacoes ORDER BY data, id`,
+    db`SELECT taxa FROM barracao_selic ORDER BY mes DESC LIMIT 1`,
   ]);
-  const selicPorMes = new Map(se.map((r) => [mesIndex(String(r.mes)), Number(r.taxa)]));
-  const selicAtual = se.length ? Number(se.at(-1)!.taxa) : 0;
-  const selicDe = (iso: string) => {
-    const k = mesIndex(iso);
-    const ate = [...selicPorMes.keys()].filter((m) => m <= k).sort((a, b) => b - a)[0];
-    return ate === undefined ? selicAtual : selicPorMes.get(ate)!;
-  };
-
   return {
-    selicAtual,
+    selicAtual: se.length ? Number(se[0].taxa) : 0,
     lancamentos: la.map((r) => ({
       id: Number(r.id),
       data: String(r.data),
@@ -94,22 +94,22 @@ export async function carregar(): Promise<{
       fornecedor: String(r.fornecedor),
       valor: Number(r.valor),
     })),
-    alugueis: al.map((r) => {
-      const liquido = Number(r.bruto) - Number(r.descontos);
-      const competencia = String(r.competencia);
-      const pagoEm = r.pago_em ? String(r.pago_em) : null;
-      return {
-        id: Number(r.id),
-        competencia,
-        pagoEm,
-        inquilino: String(r.inquilino),
-        bruto: Number(r.bruto),
-        descontos: Number(r.descontos),
-        liquido,
-        aplicado: r.aplicado === null ? liquido : Number(r.aplicado),
-        selic: r.selic === null ? selicDe(pagoEm ?? competencia) : Number(r.selic),
-        observacao: String(r.observacao),
-      };
-    }),
+    alugueis: al.map((r) => ({
+      id: Number(r.id),
+      competencia: String(r.competencia),
+      pagoEm: r.pago_em ? String(r.pago_em) : null,
+      inquilino: String(r.inquilino),
+      bruto: Number(r.bruto),
+      descontos: Number(r.descontos),
+      liquido: Number(r.bruto) - Number(r.descontos),
+      observacao: String(r.observacao),
+    })),
+    aplicacoes: ap.map((r) => ({
+      id: Number(r.id),
+      data: String(r.data),
+      valor: Number(r.valor),
+      selic: Number(r.selic),
+      observacao: String(r.observacao),
+    })),
   };
 }

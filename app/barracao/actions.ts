@@ -74,25 +74,35 @@ export async function adicionarAluguel(_: Estado, form: FormData): Promise<Estad
   await garantirSchema();
   const pagoEmTxt = texto(form.get("pago_em"));
   const pagoEm = /^\d{4}-\d{2}-\d{2}$/.test(pagoEmTxt) ? pagoEmTxt : null;
-  const aplicadoTxt = texto(form.get("aplicado"));
-  const aplicado = aplicadoTxt ? numero(aplicadoTxt) : bruto - descontos;
-  if (!(aplicado >= 0)) return { erro: "Valor aplicado inválido." };
+  await sql()`INSERT INTO barracao_alugueis (competencia, pago_em, inquilino, bruto, descontos, observacao)
+    VALUES (${`${mes}-01`}, ${pagoEm}, ${texto(form.get("inquilino"))}, ${bruto}, ${descontos}, ${texto(form.get("observacao"))})`;
+  refresh();
+  return { ok: "Aluguel salvo. Previsão recalculada." };
+}
+
+export async function adicionarAplicacao(_: Estado, form: FormData): Promise<Estado> {
+  await exigirLogin();
+  const data = texto(form.get("data"));
+  const valor = numero(form.get("valor"));
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) return { erro: "Informe a data da aplicação." };
+  if (!(valor > 0)) return { erro: "Informe quanto foi aplicado." };
   let selic = numero(form.get("selic"));
   if (!(selic > 0)) {
-    const doBC = await selicDoMes(pagoEm ?? `${mes}-01`);
+    const doBC = await selicDoMes(data);
     if (doBC === null) return { erro: "Não consegui buscar a Selic no Banco Central. Preencha a Selic à mão." };
     selic = doBC;
   }
-  await sql()`INSERT INTO barracao_alugueis (competencia, pago_em, inquilino, bruto, descontos, aplicado, selic, observacao)
-    VALUES (${`${mes}-01`}, ${pagoEm}, ${texto(form.get("inquilino"))}, ${bruto}, ${descontos}, ${aplicado}, ${selic}, ${texto(form.get("observacao"))})`;
+  await garantirSchema();
+  await sql()`INSERT INTO barracao_aplicacoes (data, valor, selic, observacao) VALUES (${data}, ${valor}, ${selic}, ${texto(form.get("observacao"))})`;
   refresh();
-  return { ok: `Aluguel salvo, ${aplicado.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} aplicados a ${selic.toFixed(2).replace(".", ",")}% a.a. Previsão recalculada.` };
+  return { ok: `Aplicação salva a ${selic.toFixed(2).replace(".", ",")}% a.a. Previsão recalculada.` };
 }
 
-export async function excluir(tipo: "lancamento" | "aluguel", id: number) {
+export async function excluir(tipo: "lancamento" | "aluguel" | "aplicacao", id: number) {
   await exigirLogin();
   if (!Number.isInteger(id)) return;
   if (tipo === "lancamento") await sql()`DELETE FROM barracao_lancamentos WHERE id = ${id}`;
+  else if (tipo === "aplicacao") await sql()`DELETE FROM barracao_aplicacoes WHERE id = ${id}`;
   else await sql()`DELETE FROM barracao_alugueis WHERE id = ${id}`;
   refresh();
 }
