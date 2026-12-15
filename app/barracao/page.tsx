@@ -107,19 +107,19 @@ export default async function BarracaoPage() {
             <Card
               titulo="Já voltou"
               valor={brl(r.recuperado)}
-              detalhe={`${brl(r.recebido)} de aluguel + ${brl(r.rendimento)} de Selic`}
+              detalhe={`${brl(r.recebido)} de aluguel + ${brl(r.rendimento)} de rendimento das aplicações`}
             />
             <Card
               destaque
               titulo="Se paga em"
               valor={r.comSelic.meses === null ? "sem aluguel" : duracao(r.comSelic.meses)}
-              detalhe={r.comSelic.mes !== null ? `em ${mesLabel(r.comSelic.mes)} · aluguel + rendimento das aplicações` : undefined}
+              detalhe={r.comSelic.mes !== null ? `em ${mesLabel(r.comSelic.mes)} · aluguéis + rendimento das aplicações` : undefined}
             />
           </div>
 
           <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
             <div className="flex justify-between text-sm">
-              <span className="text-muted-foreground">Quanto do investimento já voltou (aluguel + Selic)</span>
+              <span className="text-muted-foreground">Quanto do investimento já voltou (aluguéis + rendimento)</span>
               <span className="font-semibold tabular-nums">{pct(recuperadoPct)}</span>
             </div>
             <div className="mt-2 h-3 overflow-hidden rounded-full bg-muted">
@@ -127,17 +127,15 @@ export default async function BarracaoPage() {
             </div>
             {r.aluguelReferencia > 0 && (
               <p className="mt-3 text-sm text-muted-foreground">
-                Previsão: todo mês entra o aluguel de <b className="text-foreground">{brl(r.aluguelReferencia)}</b> e são aplicados{" "}
-                <b className="text-foreground">{brl(r.aplicacaoPrevista)}</b>{" "}
-                {r.aplicacaoPrevistaEstimada ? "(o aluguel inteiro, enquanto nenhuma aplicação for lançada)" : "(a média aplicada por mês até agora)"} na Selic atual de{" "}
-                <b className="text-foreground">{pct(r.selicAtual)} a.a.</b> Faltam <b className="text-foreground">{brl(Math.max(0, r.custo - r.recuperado))}</b>.
+                Previsão: todo mês entra o aluguel de <b className="text-foreground">{brl(r.aluguelReferencia)}</b>, e o que já foi aplicado continua rendendo a
+                Selic. Cada aplicação nova lançada recalcula. Faltam <b className="text-foreground">{brl(Math.max(0, r.custo - r.recuperado))}</b>.
               </p>
             )}
           </div>
 
           <Secao
             titulo="Retorno do capital investido"
-            sub="O aluguel inteiro conta como retorno. O que é aplicado rende, todo mês, a Selic do mês da aplicação. Saldo = aluguéis + rendimento menos o investimento. Linhas em cinza são previsão."
+            sub="Retorno = aluguéis recebidos + rendimento das aplicações. O valor aplicado não conta como retorno, só o que ele rende (a Selic do mês da aplicação). Saldo = retorno menos o investimento. Linhas em cinza são previsão."
           >
             <div className="overflow-x-auto">
               <table className="w-full min-w-[900px]">
@@ -224,7 +222,7 @@ export default async function BarracaoPage() {
 
       <Secao
         titulo="Aplicações na Selic"
-        sub="Lance cada valor que for aplicado, na data em que aplicou. Pode ser só uma parte do aluguel. Cada aplicação rende a Selic do mês em que foi feita (vem do Banco Central se ficar em branco)."
+        sub="Lance cada valor que for aplicado, na data em que aplicou. O valor aplicado não entra no retorno: entra só o que ele rende, na Selic do mês em que foi feito (vem do Banco Central se ficar em branco)."
       >
         {aplicacoes.length ? (
           <div className="overflow-x-auto">
@@ -269,7 +267,7 @@ export default async function BarracaoPage() {
             </table>
           </div>
         ) : (
-          <p className="text-sm text-muted-foreground">Nenhuma aplicação lançada ainda. Enquanto isso, a previsão supõe que o aluguel inteiro seja aplicado todo mês.</p>
+          <p className="text-sm text-muted-foreground">Nenhuma aplicação lançada ainda. Por enquanto a previsão conta só os aluguéis.</p>
         )}
         <div className="mt-5 border-t border-border pt-5">
           <AplicacaoForm />
@@ -347,12 +345,12 @@ export default async function BarracaoPage() {
             contam de novo.
           </li>
           <li>
-            <b className="text-foreground">Aluguel + Selic:</b> todo aluguel recebido conta como retorno. O que for aplicado rende, todo mês, a Selic do mês da
-            aplicação. O barracão se paga quando aluguéis + rendimento chegam no investimento.
+            <b className="text-foreground">Retorno:</b> os aluguéis recebidos mais o rendimento das aplicações. O valor aplicado não conta, só o que ele rende, todo
+            mês, na Selic do mês da aplicação. O barracão se paga quando o retorno chega no investimento.
           </li>
           <li>
-            <b className="text-foreground">Previsão:</b> daqui pra frente, entra todo mês o aluguel contratado (bruto do último mês) e é aplicada a média mensal das
-            aplicações lançadas, na Selic atual. Sem aplicação lançada, supõe o aluguel inteiro.
+            <b className="text-foreground">Previsão:</b> daqui pra frente, entra todo mês o aluguel contratado (bruto do último mês) e as aplicações já lançadas
+            continuam rendendo. Não supõe aplicações futuras: cada uma lançada recalcula o prazo.
           </li>
           <li>Selic bruta, sem descontar imposto de renda da aplicação nem do aluguel.</li>
         </ul>

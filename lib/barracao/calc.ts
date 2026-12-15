@@ -4,7 +4,7 @@
 // Retorno: os aluguéis recebidos, mais o rendimento do que for aplicado. Cada
 // aplicação (lançada à parte, pode ser só uma parte do aluguel) rende todo mês
 // a Selic do mês em que foi feita. O barracão se paga quando aluguéis +
-// rendimento alcançam o custo. Sem Selic, só soma os aluguéis.
+// rendimento alcançam o custo. A previsão não supõe aplicações futuras.
 
 export type Lancamento = {
   id: number;
@@ -57,8 +57,6 @@ export type Resultado = {
   recuperado: number;
   aplicado: number; // total já aplicado
   aluguelReferencia: number;
-  aplicacaoPrevista: number; // quanto a previsão supõe aplicar por mês
-  aplicacaoPrevistaEstimada: boolean; // true = sem aplicação lançada ainda, supõe o aluguel inteiro
   selicAtual: number;
   mesBase: number;
   comSelic: Previsao;
@@ -128,12 +126,7 @@ export function calcular(
   const mesesReais = [...aluguelPorMes.keys(), ...aplicPorMes.keys()];
   const mesBase = mesesReais.length ? Math.max(...mesesReais) : ultimoGasto;
 
-  // previsão de aplicação mensal: a média aplicada por mês desde o primeiro
-  // aluguel; sem nenhuma aplicação lançada, supõe o aluguel inteiro
   const aplicadoTotal = aplicacoesLancadas.reduce((s, a) => s + a.valor, 0);
-  const mesesDesde = mesesReais.length ? mesBase - Math.min(...mesesReais) + 1 : 0;
-  const estimada = aplicacoesLancadas.length === 0;
-  const aplicacaoPrevista = estimada ? aluguelRef : aplicadoTotal / Math.max(1, mesesDesde);
 
   const aplicacoes: { valor: number; taxa: number }[] = [];
   let recebido = 0;
@@ -180,12 +173,13 @@ export function calcular(
   }
   const real = { recebido, rendimento: rendimentoAcum };
 
-  // previsão: aluguel de referência todo mês e a aplicação prevista na Selic atual
+  // previsão: o aluguel de referência entra todo mês e o que já foi aplicado
+  // continua rendendo. Não supõe aplicações novas: cada uma lançada recalcula.
   if (aluguelRef > 0) {
     for (let m = mesBase + 1; m <= mesBase + LIMITE_MESES; m++) {
       if (comSelic !== null && semSelic !== null && previstas >= mesesPrevistos) break;
-      const rendimento = passo(aluguelRef, [{ valor: aplicacaoPrevista, selic: opts.selicAtual }]);
-      registrar(m, true, null, aluguelRef, aplicacaoPrevista, opts.selicAtual, rendimento);
+      const rendimento = passo(aluguelRef, []);
+      registrar(m, true, null, aluguelRef, 0, null, rendimento);
     }
   }
 
@@ -197,8 +191,6 @@ export function calcular(
     recuperado: real.recebido + real.rendimento,
     aplicado: aplicadoTotal,
     aluguelReferencia: aluguelRef,
-    aplicacaoPrevista,
-    aplicacaoPrevistaEstimada: estimada,
     selicAtual: opts.selicAtual,
     mesBase,
     comSelic: prev(comSelic),
